@@ -332,7 +332,8 @@ def _run(client: Client, store: Store, args: argparse.Namespace) -> int:
         case "mark":
             return cmd_mark(store, args)
         case _:
-            return cmd_export(store, args)
+            pass
+    return cmd_export(store, args)
 
 
 def main(argv: list[str] | None = None, client: Client | None = None) -> int:
