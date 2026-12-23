@@ -79,7 +79,29 @@ Sites of known real owners are skipped, such as Vodafone, Orange and Etisalat in
 
 ## A real run
 
-@@RUN@@
+On 23 December 2026, 19:27 UTC, on a laptop with a home connection:
+
+```
+$ uv run nasb-watch scan --tiles 12000 --minutes 10
+Let's Encrypt Sycamore2027h1: 1,992,121,670 entries
+  Read 3,072,000 entries in 12,000 tiles, 264 s: 0.1542% of the whole log.
+  They cover 3.6 hours of log time. At that pace the log grows by about 20.3 million entries a day, so this is about 15.1% of one day.
+  Checked 3,003,650 different names: 59 hits, 43 new sites to review. Skipped 45 from known owners and 55 with only a short brand name.
+```
+
+| Result | Sites |
+|---|---|
+| High score | 1 |
+| Medium score | 10 |
+| Low score | 32 |
+| Named after Vodafone or Etisalat, which exist in many countries | 31 of 43 |
+| Under `.ph`, the Philippines | 10 of 43 |
+
+`enrich` then ran on these sites and one from an earlier run. It found a registration date for 20 of 40 domains. The other 20 have endings without an RDAP service.
+
+Nobody has reviewed these sites yet. So this shows how much the tool reads and how much it leaves for a person. It does not show how many of the hits are fake sites. That is also why no name is printed here.
+
+crt.sh was in trouble the same day. Of 15 searches, 10 failed, 3 came back empty and 2 gave two certificates each.
 
 ## Review the hits
 
@@ -118,7 +140,7 @@ uv sync
 uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-132 tests. They need no network and use reserved names like `.test`. GitHub runs them on Python 3.11 and 3.13.
+134 tests. They need no network and use reserved names like `.test`. GitHub runs them on Python 3.11 and 3.13.
 
 ## License
 
