@@ -266,9 +266,9 @@ def cmd_mark(store: Store, args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_export(store: Store, args: argparse.Namespace, data: Path) -> int:
+def cmd_export(store: Store, args: argparse.Namespace) -> int:
     sites = store.sites(("suspicious",))
-    for path in export(sites, args.out or data / "export", datetime.now(UTC)):
+    for path in export(sites, args.out or args.data / "export", datetime.now(UTC)):
         _say(str(path))
     waiting = len(store.sites(("new",)))
     _say(f"Written: {len(sites)} reviewed and suspicious. Left out: {waiting} not reviewed.")
@@ -317,27 +317,30 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+def _run(client: Client, store: Store, args: argparse.Namespace) -> int:
+    match args.command:
+        case "logs":
+            return cmd_logs(client, store)
+        case "scan":
+            return cmd_scan(client, store, args)
+        case "search":
+            return cmd_search(client, store, args)
+        case "enrich":
+            return cmd_enrich(client, store, args)
+        case "review":
+            return cmd_review(store, args)
+        case "mark":
+            return cmd_mark(store, args)
+        case _:
+            return cmd_export(store, args)
+
+
 def main(argv: list[str] | None = None, client: Client | None = None) -> int:
     args = parser().parse_args(argv)
-    data: Path = args.data
-    store = Store(data)
+    store = Store(args.data)
     client = client or Client()
     try:
-        match args.command:
-            case "logs":
-                return cmd_logs(client, store)
-            case "scan":
-                return cmd_scan(client, store, args)
-            case "search":
-                return cmd_search(client, store, args)
-            case "enrich":
-                return cmd_enrich(client, store, args)
-            case "review":
-                return cmd_review(store, args)
-            case "mark":
-                return cmd_mark(store, args)
-            case _:
-                return cmd_export(store, args, data)
+        return _run(client, store, args)
     except FetchError as e:
         _warn(str(e))
         return 1
