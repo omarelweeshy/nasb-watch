@@ -78,6 +78,7 @@ def test_reads_a_page_and_keeps_the_connection(site: Site) -> None:
         "https://user@log.test/a",
         "https://log.test.evil.test/a",
         "file:///etc/passwd",
+        "https:///a",
         "",
     ],
 )
@@ -85,6 +86,11 @@ def test_refuses_every_other_address(site: Site, url: str) -> None:
     with pytest.raises(FetchError, match="refused"):
         site.client.get(url, 100)
     assert site.seen == []
+
+
+def test_an_empty_host_is_never_allowed(site: Site) -> None:
+    with pytest.raises(FetchError):
+        site.client.allow("")
 
 
 def test_does_not_follow_redirects(site: Site) -> None:

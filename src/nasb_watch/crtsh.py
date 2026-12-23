@@ -21,7 +21,7 @@ from nasb_watch.web import Client, FetchError
 
 HOST = "crt.sh"
 GAP = 20.0
-_MAX_ANSWER = 60_000_000
+_MAX_ANSWER = 30_000_000
 _WORD = re.compile(r"[a-z0-9][a-z0-9-]{2,38}[a-z0-9]")
 
 # "vodafone", "etisalat" and "orange" alone return far too many real sites.

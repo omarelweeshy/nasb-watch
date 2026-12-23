@@ -92,10 +92,10 @@ class Client:
         self._local = threading.local()
         self._open: list[http.client.HTTPConnection] = []
         self.deadline: float | None = None  # on `clock`; no retry waits past it
-        self.requests = 0
-        self.bytes_read = 0
 
     def allow(self, host: str, gap: float = 0.0) -> None:
+        if not host:
+            raise FetchError("an address without a host")
         with self._lock:
             self._gap[host] = max(gap, self._gap.get(host, 0.0))
 
@@ -184,7 +184,4 @@ class Client:
                 raise BadAnswerError(f"{host}: more than {max_bytes:,} bytes")
             if self._clock() > give_up:
                 raise TimeoutError
-        with self._lock:
-            self.requests += 1
-            self.bytes_read += len(body)
         return resp.status, resp.headers.get("Retry-After"), bytes(body)

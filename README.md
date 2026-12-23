@@ -2,7 +2,7 @@
 
 Finds new website names that look like Egyptian banks, wallets and government services. It reads them from public certificate logs, scores them, and keeps them in a local list for a person to review.
 
-Every website that uses https needs a certificate, and browsers only accept certificates that are written to public logs. So a fake `instapay-login` site usually shows up there on the day it is set up.
+Every website that uses https needs a certificate, and browsers only accept certificates that are written to public logs. So a fake `instapay-login` site usually shows up there when it is set up.
 
 > **Status: v0.1.0, alpha.** It works and is tested, but nobody has measured how many fake sites it misses.
 
@@ -34,7 +34,7 @@ No keys, no accounts and no paid services.
 
 ```bash
 uv run nasb-watch scan                          # up to 1,500 tiles or 5 minutes
-uv run nasb-watch scan --tiles 12000 --minutes 10
+uv run nasb-watch scan --tiles 12000 --minutes 10   # about 75 MB
 uv run nasb-watch logs                          # other logs you can read with --log
 uv run nasb-watch search instapay fawry         # slow, 20 seconds between words
 uv run nasb-watch enrich                        # registration dates
@@ -42,6 +42,8 @@ uv run nasb-watch review --min-score 40
 uv run nasb-watch mark "shop[.]test" suspicious --note "copies the InstaPay name, two days old"
 uv run nasb-watch export
 ```
+
+A tile holds 256 certificates and is about 6 KB. Be polite to the logs: `scan` uses 4 connections, and it slows down when a log asks for it.
 
 Hits are kept in `data/nasb-watch.sqlite`. Use `--data` or `NASB_WATCH_DATA` for another folder.
 
@@ -97,10 +99,11 @@ In the STIX file each site is an indicator of type `anomalous-activity`, not `ma
 - **It sees a sample.** One log gets tens of millions of entries a day. A short run reads a small part of one day of one log, and it skips what came before. No single log holds every certificate.
 - **It only reads logs with "names tiles".** That is an extra that some operators publish: Let's Encrypt, Geomys, IPng (Gouda), e-Szigno, GoDaddy and HARICA. Google, TrustAsia and IPng (Halloumi) do not.
 - **It can't see names behind a wildcard certificate.** Free hosts such as Vercel often use one certificate for all their sites, so a fake site there leaves no trace in the logs.
+- **Vodafone, Etisalat, Orange and InstaPay are names in other countries too.** Many hits have nothing to do with Egypt.
 - **It needs a brand word in the name.** A fake bank page on `random-word.test` is not found.
 - **It knows 16 Egyptian brands**, the ones in egy-ioc with a confirmed domain.
 - **crt.sh is often busy.** It can fail or answer with only a part. The tool says so when the brand's own site is missing from the answer.
-- **Many registries have no RDAP**, for example `.eg`. Then there is no registration date.
+- **Many country endings have no RDAP service**, `.eg` included. Then there is no registration date.
 - Sites are grouped by an estimate of the registered domain, not by the full Public Suffix List.
 - The logs' signatures are not checked. This is for finding leads, not evidence.
 
