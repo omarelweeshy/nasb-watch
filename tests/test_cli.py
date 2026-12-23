@@ -153,6 +153,28 @@ def test_search_and_enrich(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     assert "Nothing to look up" in capsys.readouterr().out
 
 
+def test_the_example_runs_without_the_network(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    example = Path(__file__).parent.parent / "examples/names.txt"
+    names = [x for x in example.read_text(encoding="utf-8").splitlines() if x[:1] not in ("#", "")]
+    assert all(x.endswith(".test") for x in names if " " not in x)
+    data = ["--data", str(tmp_path)]
+    client = FakeClient({})
+    assert main([*data, "check", str(example)], client) == 0
+    out = capsys.readouterr().out
+    assert "Checked 18 different names: 12 hits, 11 new sites" in out
+    assert "2 with only a short brand name" in out
+    assert "Not usable: 1 lines" in out
+    mark = ["mark", "instapay-login-eg.test", "suspicious", "--note", "an invented name"]
+    assert main([*data, *mark], client) == 0
+    assert main([*data, "export"], client) == 0
+    assert "Written: 1 reviewed and suspicious. Left out: 10" in capsys.readouterr().out
+    assert client.asked == []
+    assert main([*data, "check", str(tmp_path / "missing.txt")], client) == 1
+    assert "Can't read" in capsys.readouterr().err
+
+
 def test_default_search_words_are_valid() -> None:
     client = FakeClient({})
     for word in crtsh.WORDS:

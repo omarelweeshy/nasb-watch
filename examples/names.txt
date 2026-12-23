@@ -1,0 +1,20 @@
+# Invented names for a demo without the network. All end in .test, which nobody can register.
+web.vodafone.com.eg.account-check.test
+instapay-login-eg.test
+www.instapay-login-eg.test
+banquemisr-verify-otp.test
+vodafonecash-prize.test
+xn--cbeg-ok-rog.test
+fawry-reward.test
+1nstapay.test
+nbe-login-egypt.test
+instapey.test
+egyptpost-parcel.test
+fawry-recipes.test
+cbe-office.test
+bdc.warehouse.test
+orange-recipes.test
+bakery.test
+www.school-library.test
+*.garden-tools.test
+not a host name

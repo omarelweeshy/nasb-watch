@@ -1,4 +1,4 @@
-"""Command line: logs, scan, search, enrich, review, mark, export."""
+"""Command line: logs, scan, search, check, enrich, review, mark, export."""
 
 from __future__ import annotations
 
@@ -198,6 +198,31 @@ def cmd_search(client: Client, store: Store, args: argparse.Namespace) -> int:
     return 0 if good else 1
 
 
+def cmd_check(store: Store, args: argparse.Namespace) -> int:
+    """Names from a file, one on each line. Uses no network."""
+    checker = _Checker(store)
+    odd = 0
+    try:
+        with args.file.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                if not line.strip() or line.startswith("#"):
+                    continue
+                name = clean_name(line)
+                if name is None:
+                    odd += 1
+                else:
+                    checker.add(name, "file", None)
+    except OSError as e:
+        _warn(f"Can't read {args.file}: {e.strerror}")
+        return 1
+    finally:
+        store.commit()
+    _say(checker.report())
+    if odd:
+        _say(f"Not usable: {odd:,} lines that are not host names.")
+    return 0
+
+
 def cmd_enrich(client: Client, store: Store, args: argparse.Namespace) -> int:
     todo = [s for s in store.sites(("new", "suspicious")) if s.rdap is None][: args.limit]
     if not todo:
@@ -236,7 +261,7 @@ def _show(s: Site) -> None:
     more = f", and {len(s.names) - 5} more" if len(s.names) > 5 else ""
     _say(f"  Names: {', '.join(shown)}{more}")
     born = s.registered.isoformat() if s.registered else s.rdap or "not looked up"
-    _say(f"  First certificate seen: {s.first_seen:%Y-%m-%d}. Registered: {born}")
+    _say(f"  First seen: {s.first_seen:%Y-%m-%d}. Registered: {born}")
     if s.note:
         _say(f"  Note: {s.note}")
 
@@ -302,6 +327,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--connections", type=_between(1, 8), default=4)
     s = sub.add_parser("search", help="search crt.sh for brand words (slow)")
     s.add_argument("words", nargs="*", help="default: the built-in brand words")
+    s = sub.add_parser("check", help="check names from a file, without the network")
+    s.add_argument("file", type=Path, help="one name on each line")
     s = sub.add_parser("enrich", help="look up registration dates of hits through RDAP")
     s.add_argument("--limit", type=_between(1, 1000), default=50)
     s = sub.add_parser("review", help="show hits, highest score first")
@@ -325,6 +352,8 @@ def _run(client: Client, store: Store, args: argparse.Namespace) -> int:
             return cmd_scan(client, store, args)
         case "search":
             return cmd_search(client, store, args)
+        case "check":
+            return cmd_check(store, args)
         case "enrich":
             return cmd_enrich(client, store, args)
         case "review":

@@ -30,6 +30,19 @@ uv run nasb-watch --help
 
 No keys, no accounts and no paid services.
 
+## Try it without the network
+
+[examples/names.txt](examples/names.txt) holds invented names that all end in `.test`. `check` reads names from a file, so this demo connects to nothing:
+
+```bash
+uv run nasb-watch --data data/demo check examples/names.txt
+uv run nasb-watch --data data/demo review
+uv run nasb-watch --data data/demo mark "instapay-login-eg[.]test" suspicious --note "copies the InstaPay name"
+uv run nasb-watch --data data/demo export
+```
+
+It finds 12 hits on 11 sites. Only the one you marked is exported.
+
 ## Use
 
 ```bash
@@ -53,7 +66,7 @@ One hit in `review` looks like this (an invented name):
 instapay-login-eg[.]test  score 85 (high), InstaPay, new
   Why: contains a name of InstaPay; also says "login"; also says "eg"; registered 2 days before the certificate
   Names: instapay-login-eg[.]test, www[.]instapay-login-eg[.]test
-  First certificate seen: 2026-12-20. Registered: 2026-12-18
+  First seen: 2026-12-20. Registered: 2026-12-18
 ```
 
 ## How the score works
@@ -140,7 +153,7 @@ uv sync
 uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-134 tests. They need no network and use reserved names like `.test`. GitHub runs them on Python 3.11 and 3.13.
+135 tests. They need no network and use reserved names like `.test`. GitHub runs them on Python 3.11 and 3.13.
 
 ## License
 
