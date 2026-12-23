@@ -33,7 +33,7 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.17.1",
     # 3.3.1's wheel ships no JSON schemas, so every bundle would fail.
-    "stix2-validator==3.2.0",
+    "stix2-validator==3.3.2",
 ]
 
 [tool.ruff]
