@@ -12,7 +12,7 @@ Every website that uses https needs a certificate, and browsers only accept cert
 2. **`search`** asks [crt.sh](https://crt.sh) for names with a brand word in them. This covers all logs, but it is slow.
 3. **`enrich`** looks up when each domain was registered, from its registry (RDAP).
 4. **`review`** and **`mark`** are for you: look at each hit and mark it as suspicious or clean, with a note.
-5. **`export`** writes the ones you marked as suspicious, as CSV, JSON and STIX 2.1. Everything else stays out.
+5. **`export`** writes the ones you marked as suspicious, as CSV, JSON and STIX 2.1. Everything else stays out, also a name that turned up after you marked its site.
 
 It is passive. It never opens, resolves or scans a name it finds. The code refuses to connect to any address that is not a certificate log, crt.sh or a domain registry.
 
@@ -52,6 +52,7 @@ uv run nasb-watch logs                          # other logs you can read with -
 uv run nasb-watch search instapay fawry         # slow, 20 seconds between words
 uv run nasb-watch enrich                        # registration dates
 uv run nasb-watch review --min-score 40
+uv run nasb-watch review "shop[.]test"          # one site with all its names
 uv run nasb-watch mark "shop[.]test" suspicious --note "copies the InstaPay name, two days old"
 uv run nasb-watch export
 ```
@@ -59,6 +60,8 @@ uv run nasb-watch export
 A tile holds 256 certificates and is about 6 KB. Be polite to the logs: `scan` uses 4 connections, and it slows down when a log asks for it.
 
 Hits are kept in `data/nasb-watch.sqlite`. Use `--data` or `NASB_WATCH_DATA` for another folder.
+
+A decision covers the names you could see when you made it. If a site you marked clean later gets a worse name, it comes back as new, with your earlier note. If a suspicious one gets more names, `review` tells you, and they stay out of the export until you mark the site again.
 
 One hit in `review` looks like this (an invented name):
 
@@ -153,7 +156,7 @@ uv sync
 uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-135 tests. They need no network and use reserved names like `.test`. GitHub runs them on Python 3.11 and 3.13.
+The tests need no network and use reserved names like `.test`. GitHub runs them on Linux with Python 3.11 and 3.13, and on Windows with 3.13. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

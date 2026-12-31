@@ -184,4 +184,6 @@ class Client:
                 raise BadAnswerError(f"{host}: more than {max_bytes:,} bytes")
             if self._clock() > give_up:
                 raise TimeoutError
+        if resp.length:  # the connection broke early, and read1() does not say so
+            raise http.client.IncompleteRead(bytes(body), resp.length)
         return resp.status, resp.headers.get("Retry-After"), bytes(body)

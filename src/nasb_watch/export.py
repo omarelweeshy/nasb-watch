@@ -1,6 +1,7 @@
 """Write the sites a person marked as suspicious as CSV, JSON and STIX 2.1.
 
-`export` drops everything else, whatever it is given.
+`export` drops everything else, whatever it is given. That includes names of a marked site that
+were found after the review, because nobody has looked at those.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ _COLUMNS = (
 def _row(s: Site) -> dict[str, Any]:
     return {
         "site": s.site,
-        "names": list(s.names),
+        "names": list(s.reviewed_names),
         "brand": BRANDS_BY_ID[s.brand].name,
         "score": s.score,
         "reasons": list(s.reasons),
@@ -72,7 +73,7 @@ def to_stix(sites: Iterable[Site]) -> dict[str, Any]:
     objects: list[dict[str, Any]] = []
     for s in sites:
         # Names hold only letters, digits, dots, hyphens and underscores: nothing to escape.
-        pattern = " OR ".join(f"domain-name:value = '{n}'" for n in s.names)
+        pattern = " OR ".join(f"domain-name:value = '{n}'" for n in s.reviewed_names)
         said = "; ".join(s.reasons)
         objects.append(
             {
@@ -102,7 +103,7 @@ def export(sites: Iterable[Site], folder: Path, now: datetime) -> list[Path]:
     chosen = [s for s in sites if s.status == "suspicious" and s.reviewed_at]
     folder.mkdir(parents=True, exist_ok=True)
     files = {
-        "nasb-watch.csv": to_csv(chosen),
+        "nasb-watch.csv": "\ufeff" + to_csv(chosen),  # the mark tells Excel that it is UTF-8
         "nasb-watch.json": to_json(chosen, now),
         "nasb-watch.stix.json": json.dumps(to_stix(chosen), indent=2, ensure_ascii=False) + "\n",
     }

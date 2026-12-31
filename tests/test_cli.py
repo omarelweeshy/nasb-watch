@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -173,6 +175,90 @@ def test_the_example_runs_without_the_network(
     assert client.asked == []
     assert main([*data, "check", str(tmp_path / "missing.txt")], client) == 1
     assert "Can't read" in capsys.readouterr().err
+
+
+def _checked(tmp_path: Path, *names: str) -> list[str]:
+    """A data folder that already holds these names."""
+    file = tmp_path / "names.txt"
+    file.write_text("\n".join(names), encoding="utf-8")
+    data = ["--data", str(tmp_path / "d")]
+    assert main([*data, "check", str(file)], FakeClient({})) == 0
+    return data
+
+
+def test_cyrillic_names_print_on_an_old_code_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _checked(tmp_path, "xn--cbeg-ok-rog.test")
+    raw = io.BytesIO()  # what Windows gives a program whose output is redirected
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    assert main([*data, "review"]) == 0
+    sys.stdout.flush()
+    assert "c\u0456beg-ok[.]test" in raw.getvalue().decode("utf-8")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])  # Notepad and PowerShell
+def test_names_files_from_windows_programs(
+    encoding: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "names.txt"
+    file.write_bytes("fawry-login.test\r\n# a comment\r\n".encode(encoding))
+    assert main(["--data", str(tmp_path / "d"), "check", str(file)], FakeClient({})) == 0
+    out = capsys.readouterr().out
+    assert "Checked 1 different names: 1 hits" in out
+    assert "Not usable" not in out
+
+
+def test_review_and_mark_take_any_listed_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = _checked(tmp_path, *(f"fawry-{i}.shop.test" for i in range(9)), "instapay-x.test")
+    capsys.readouterr()
+    assert main([*data, "review", "fawry-3[.]shop[.]test"]) == 0
+    out = capsys.readouterr().out
+    assert all(f"fawry-{i}[.]shop[.]test" in out for i in range(9))  # every name of one site
+    assert "instapay" not in out
+    assert main([*data, "mark", "fawry-3[.]shop[.]test", "clean", "--note", "a fan page"]) == 0
+    assert "shop[.]test is now clean" in capsys.readouterr().out
+    assert main([*data, "review", "nothing.test"]) == 1
+    assert "not in the list" in capsys.readouterr().err
+
+
+def test_new_names_of_a_reviewed_site_are_announced(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = _checked(tmp_path, "fawry-fan.shop.test")
+    assert main([*data, "mark", "shop.test", "suspicious", "--note", "copies it"]) == 0
+    _checked(tmp_path, "fawry-other.shop.test")
+    capsys.readouterr()
+    assert main([*data, "review"]) == 0
+    assert "1 reviewed site has new names" in capsys.readouterr().out
+    assert main([*data, "review", "--status", "suspicious"]) == 0
+    assert "New since your review: fawry-other[.]shop[.]test" in capsys.readouterr().out
+    assert main([*data, "export"]) == 0
+    assert "1 name found after the review" in capsys.readouterr().out
+
+
+def test_problems_with_the_data_folder_are_explained(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "nasb-watch.sqlite").write_text("not a database" * 100, encoding="utf-8")
+    assert main(["--data", str(tmp_path), "review"]) == 1
+    assert "not a database" in capsys.readouterr().err
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    assert main(["--data", str(tmp_path / "file"), "review"]) == 1
+    assert capsys.readouterr().err != ""
+
+    data = _checked(tmp_path, "fawry-login.test")
+
+    def open_in_excel(self: Path, *_: object, **__: object) -> None:
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "write_text", open_in_excel)
+    assert main([*data, "export"]) == 1
+    err = capsys.readouterr().err
+    assert "nasb-watch.csv" in err
+    assert "another program" in err
 
 
 def test_default_search_words_are_valid() -> None:

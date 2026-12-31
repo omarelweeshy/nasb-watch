@@ -10,11 +10,12 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from nasb_watch.score import Hit, age_points
+from nasb_watch.score import Hit, age_points, check
 
 Status = Literal["new", "suspicious", "clean"]
 MAX_NAMES = 200  # names kept per site
-_VERSION = 1
+PATIENCE = 30.0  # seconds to wait for another command: a scan saves every 10 seconds
+_VERSION = 2
 _SCHEMA = """
 CREATE TABLE sites (
     site TEXT PRIMARY KEY,
@@ -34,6 +35,7 @@ CREATE TABLE names (
     site TEXT NOT NULL REFERENCES sites (site),
     name TEXT NOT NULL,
     source TEXT NOT NULL,
+    reviewed INTEGER NOT NULL DEFAULT 0,  -- was it in the list when a person decided?
     PRIMARY KEY (site, name)
 ) WITHOUT ROWID;
 CREATE TABLE runs (
@@ -45,6 +47,11 @@ CREATE TABLE runs (
     log_size INTEGER NOT NULL
 );
 CREATE INDEX runs_log ON runs (log, next_entry);
+"""
+_FROM_1 = """
+ALTER TABLE names ADD COLUMN reviewed INTEGER NOT NULL DEFAULT 0;
+UPDATE names SET reviewed = 1
+    WHERE site IN (SELECT site FROM sites WHERE reviewed_at IS NOT NULL);
 """
 
 
@@ -63,6 +70,11 @@ class Site:
     note: str
     reviewed_at: datetime | None
     names: tuple[str, ...]
+    new_names: tuple[str, ...]  # found after the review, so nobody has looked at them
+
+    @property
+    def reviewed_names(self) -> tuple[str, ...]:
+        return tuple(n for n in self.names if n not in self.new_names)
 
 
 def _now() -> datetime:
@@ -75,12 +87,15 @@ class Store:
         ignore = folder / ".gitignore"
         if not ignore.exists():  # keeps the data out of any git repository it lands in
             ignore.write_text("*\n", encoding="utf-8")
-        self._db = sqlite3.connect(folder / "nasb-watch.sqlite")
+        self.patience = PATIENCE
+        self._db = sqlite3.connect(folder / "nasb-watch.sqlite", timeout=self.patience)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(f"BEGIN;{_SCHEMA}PRAGMA user_version = {_VERSION};COMMIT;")
+        elif version == 1:
+            self._db.executescript(f"BEGIN;{_FROM_1}PRAGMA user_version = {_VERSION};COMMIT;")
         elif version != _VERSION:
             raise RuntimeError(f"the data file has version {version}, expected {_VERSION}")
 
@@ -111,7 +126,11 @@ class Store:
     # Hits
 
     def add(self, hit: Hit, source: str, seen: datetime | None) -> bool:
-        """Save a hit under its site. True if the site is new here."""
+        """Save a hit under its site. True if a person now has one more site to review.
+
+        The name with the highest score speaks for its site. After a review that needs care:
+        a clean site goes back to the list when it gets a worse name than the reviewer saw, and a
+        suspicious one keeps the score it was reviewed with."""
         now = _now()
         seen_text = (seen or now).replace(microsecond=0).isoformat()
         reasons = json.dumps(hit.reasons)
@@ -120,9 +139,14 @@ class Store:
             " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             (hit.site, hit.brand, hit.score, reasons, seen_text, now.isoformat(), now.isoformat()),
         ).rowcount
-        # The name with the highest score speaks for its site.
+        back = self._db.execute(
+            "UPDATE sites SET status = 'new', reviewed_at = NULL"
+            " WHERE site = ? AND score < ? AND status = 'clean'",
+            (hit.site, hit.score),
+        ).rowcount
         self._db.execute(
-            "UPDATE sites SET brand = ?, score = ?, reasons = ? WHERE site = ? AND score < ?",
+            "UPDATE sites SET brand = ?, score = ?, reasons = ?"
+            " WHERE site = ? AND score < ? AND status = 'new'",
             (hit.brand, hit.score, reasons, hit.site, hit.score),
         )
         self._db.execute(
@@ -136,7 +160,7 @@ class Store:
         ).rowcount
         if added:
             self._touch(hit.site, now)
-        return bool(new)
+        return bool(new or back)
 
     def _touch(self, site: str, now: datetime) -> None:
         self._db.execute("UPDATE sites SET updated_at = ? WHERE site = ?", (now.isoformat(), site))
@@ -149,8 +173,28 @@ class Store:
         self._touch(site, _now())
         self._db.commit()
 
+    def find(self, name: str) -> str | None:
+        """The site that a listed name belongs to. A site finds itself."""
+        row = self._db.execute(
+            "SELECT site FROM sites WHERE site = ? UNION SELECT site FROM names WHERE name = ?",
+            (name, name),
+        ).fetchone()
+        return row[0] if row else None
+
     def mark(self, site: str, status: Status, note: str) -> bool:
+        """Record a decision about everything that is listed for a site now."""
         now = _now()
+        fresh = self._db.execute(
+            "SELECT name FROM names WHERE site = ? AND reviewed = 0", (site,)
+        ).fetchall()
+        for hit in (check(row["name"]) for row in fresh):
+            if isinstance(hit, Hit):  # names that came after an earlier review count from now on
+                self._db.execute(
+                    "UPDATE sites SET brand = ?, score = ?, reasons = ?"
+                    " WHERE site = ? AND score < ?",
+                    (hit.brand, hit.score, json.dumps(hit.reasons), site, hit.score),
+                )
+        self._db.execute("UPDATE names SET reviewed = 1 WHERE site = ?", (site,))
         done = self._db.execute(
             "UPDATE sites SET status = ?, note = ?, reviewed_at = ? WHERE site = ?",
             (status, note, now.isoformat() if status != "new" else None, site),
@@ -162,18 +206,18 @@ class Store:
     def sites(self, statuses: Iterable[Status] = ("new", "suspicious", "clean")) -> list[Site]:
         """Highest score first. The score includes the points for a new domain."""
         wanted = set(statuses)
-        names: dict[str, list[str]] = {}
-        for row in self._db.execute("SELECT site, name FROM names ORDER BY site, name"):
-            names.setdefault(row["site"], []).append(row["name"])
+        names: dict[str, list[tuple[str, bool]]] = {}
+        for row in self._db.execute("SELECT site, name, reviewed FROM names ORDER BY site, name"):
+            names.setdefault(row["site"], []).append((row["name"], bool(row["reviewed"])))
         found = [
-            _site(row, tuple(names.get(row["site"], ())))
+            _site(row, names.get(row["site"], []))
             for row in self._db.execute("SELECT * FROM sites")
             if row["status"] in wanted
         ]
         return sorted(found, key=lambda s: (-s.score, s.site))
 
 
-def _site(row: Any, names: tuple[str, ...]) -> Site:
+def _site(row: Any, names: list[tuple[str, bool]]) -> Site:
     first_seen = datetime.fromisoformat(row["first_seen"])
     registered = date.fromisoformat(row["registered"]) if row["registered"] else None
     score: int = row["score"]
@@ -194,5 +238,6 @@ def _site(row: Any, names: tuple[str, ...]) -> Site:
         status=row["status"],
         note=row["note"],
         reviewed_at=datetime.fromisoformat(row["reviewed_at"]) if row["reviewed_at"] else None,
-        names=names,
+        names=tuple(name for name, _ in names),
+        new_names=tuple(n for n, reviewed in names if row["reviewed_at"] and not reviewed),
     )

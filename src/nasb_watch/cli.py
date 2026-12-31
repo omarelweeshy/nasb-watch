@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import codecs
+import io
 import os
+import sqlite3
 import sys
 import time
 from collections import Counter
@@ -18,7 +21,7 @@ from nasb_watch.export import export
 from nasb_watch.names import clean_name, defang, printable, refang
 from nasb_watch.rdap import Registry
 from nasb_watch.score import Hit, check, level
-from nasb_watch.store import Site, Store
+from nasb_watch.store import MAX_NAMES, Site, Store
 from nasb_watch.web import Client, FetchError
 
 _SEEN_LIMIT = 500_000  # names remembered in one run, to skip repeats
@@ -26,6 +29,10 @@ _SEEN_LIMIT = 500_000  # names remembered in one run, to skip repeats
 
 def _say(text: str = "") -> None:
     print(printable(text) if text else "")
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n:,} {one if n == 1 else many or one + 's'}"
 
 
 def _warn(text: str) -> None:
@@ -198,12 +205,19 @@ def cmd_search(client: Client, store: Store, args: argparse.Namespace) -> int:
     return 0 if good else 1
 
 
+def _encoding(file: Path) -> str:
+    """Notepad can start a file with a UTF-8 mark, and Windows PowerShell writes UTF-16."""
+    with file.open("rb") as f:
+        start = f.read(2)
+    return "utf-16" if start in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) else "utf-8-sig"
+
+
 def cmd_check(store: Store, args: argparse.Namespace) -> int:
     """Names from a file, one on each line. Uses no network."""
     checker = _Checker(store)
     odd = 0
     try:
-        with args.file.open(encoding="utf-8", errors="replace") as lines:
+        with args.file.open(encoding=_encoding(args.file), errors="replace") as lines:
             for line in lines:
                 if not line.strip() or line.startswith("#"):
                     continue
@@ -249,24 +263,35 @@ def cmd_enrich(client: Client, store: Store, args: argparse.Namespace) -> int:
     return 0
 
 
-def _show(s: Site) -> None:
+def _show(s: Site, most: int = 5) -> None:
     brand = BRANDS_BY_ID[s.brand].name
     _say(f"{defang(s.site)}  score {s.score} ({level(s.score)}), {brand}, {s.status}")
     _say(f"  Why: {'; '.join(s.reasons)}")
     shown: list[str] = []
-    for name in s.names[:5]:
+    known = s.reviewed_names
+    for name in known[:most]:
         info = analyze_host(name)
         other = f" ({info.unicode_host})" if info is not None and info.punycode else ""
         shown.append(defang(name) + defang(other))
-    more = f", and {len(s.names) - 5} more" if len(s.names) > 5 else ""
+    more = f", and {len(known) - most} more" if len(known) > most else ""
     _say(f"  Names: {', '.join(shown)}{more}")
+    if s.new_names:
+        _say(f"  New since your review: {', '.join(map(defang, s.new_names))}")
     born = s.registered.isoformat() if s.registered else s.rdap or "not looked up"
     _say(f"  First seen: {s.first_seen:%Y-%m-%d}. Registered: {born}")
     if s.note:
-        _say(f"  Note: {s.note}")
+        _say(f"  {'Note' if s.reviewed_at else 'Earlier note'}: {s.note}")
 
 
 def cmd_review(store: Store, args: argparse.Namespace) -> int:
+    if args.site:
+        name = clean_name(refang(args.site))
+        site = store.find(name) if name else None
+        if site is None:
+            _warn("That name is not in the list.")
+            return 1
+        _show(next(s for s in store.sites() if s.site == site), most=MAX_NAMES)
+        return 0
     found = [s for s in store.sites((args.status,)) if s.score >= args.min_score]
     for s in found[: args.limit]:
         _show(s)
@@ -275,11 +300,16 @@ def cmd_review(store: Store, args: argparse.Namespace) -> int:
     if args.status == "new" and found:
         _say("Don't open these sites. Decide with:")
         _say('  nasb-watch mark <site> suspicious|clean --note "why"')
+        _say("See every name of one site with: nasb-watch review <site>")
+    if args.status == "new" and (n := sum(bool(s.new_names) for s in store.sites(("suspicious",)))):
+        _say(f"{_plural(n, 'reviewed site has', 'reviewed sites have')} new names:")
+        _say("  nasb-watch review --status suspicious")
     return 0
 
 
 def cmd_mark(store: Store, args: argparse.Namespace) -> int:
-    site = clean_name(refang(args.site))
+    name = clean_name(refang(args.site))
+    site = store.find(name) if name else None
     note = " ".join(args.note.split())
     if not note:
         _warn("Write a short note that says why.")
@@ -297,6 +327,8 @@ def cmd_export(store: Store, args: argparse.Namespace) -> int:
         _say(str(path))
     waiting = len(store.sites(("new",)))
     _say(f"Written: {len(sites)} reviewed and suspicious. Left out: {waiting} not reviewed.")
+    if late := sum(len(s.new_names) for s in sites):
+        _say(f"Also left out: {_plural(late, 'name')} found after the review of its site.")
     return 0
 
 
@@ -332,6 +364,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("enrich", help="look up registration dates of hits through RDAP")
     s.add_argument("--limit", type=_between(1, 1000), default=50)
     s = sub.add_parser("review", help="show hits, highest score first")
+    s.add_argument("site", nargs="?", help="show one site with all its names")
     s.add_argument("--status", choices=("new", "suspicious", "clean"), default="new")
     s.add_argument("--min-score", type=int, default=0)
     s.add_argument("--limit", type=_between(1, 10_000), default=20)
@@ -366,12 +399,25 @@ def _run(client: Client, store: Store, args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None, client: Client | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):  # Windows uses an old code page for a pipe
+            stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
-    store = Store(args.data)
+    try:
+        store = Store(args.data)
+    except (OSError, sqlite3.Error, RuntimeError) as e:
+        _warn(f"Can't use the data folder {args.data}: {e}")
+        return 1
     client = client or Client()
     try:
         return _run(client, store, args)
     except FetchError as e:
+        _warn(str(e))
+        return 1
+    except PermissionError as e:
+        _warn(f"Can't write {e.filename}. Is it open in another program, such as Excel?")
+        return 1
+    except (OSError, sqlite3.Error) as e:
         _warn(str(e))
         return 1
     except KeyboardInterrupt:

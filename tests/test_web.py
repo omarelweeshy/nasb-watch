@@ -52,6 +52,40 @@ class Site:
         return http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=timeout)
 
 
+class CutOff(BaseHTTPRequestHandler):
+    """Promises more than it sends, once. Then it answers in full."""
+
+    calls = 0
+
+    def do_GET(self) -> None:
+        CutOff.calls += 1
+        self.send_response(200)
+        self.send_header("Content-Length", "10")
+        self.end_headers()
+        self.wfile.write(b"01234" if CutOff.calls == 1 else b"0123456789")
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def test_a_cut_off_answer_is_asked_again() -> None:
+    CutOff.calls = 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), CutOff)
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+    client = Client(
+        connect=lambda host, timeout: http.client.HTTPConnection(
+            "127.0.0.1", server.server_port, timeout=timeout
+        ),
+        sleep=lambda _: None,
+    )
+    client.allow("log.test")
+    assert client.get("https://log.test/a", 100) == b"0123456789"
+    assert CutOff.calls == 2
+    client.close()
+    server.shutdown()
+    server.server_close()
+
+
 @pytest.fixture
 def site() -> Iterator[Site]:
     s = Site()
