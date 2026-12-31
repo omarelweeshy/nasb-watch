@@ -9,7 +9,7 @@ authors = [{ name = "Omar Ashraf", email = "100526046+omarelweeshy@users.noreply
 requires-python = ">=3.11"
 # egy-ioc is not on PyPI, so it is pinned to one commit on GitHub.
 dependencies = [
-    "egy-ioc @ git+https://github.com/omarelweeshy/egy-ioc@dd1bd8d06558025b12388b4502def44c8829730d",
+    "egy-ioc @ git+https://github.com/omarelweeshy/egy-ioc@7397c1e2e6de75180e70f029a60bec47a9d1679b",
 ]
 keywords = ["threat-intelligence", "certificate-transparency", "phishing", "egypt", "stix"]
 classifiers = [

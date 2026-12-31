@@ -207,7 +207,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/a4/30/9b907ff7e4af8c64d
 [[package]]
 name = "egy-ioc"
 version = "0.1.0"
-source = { git = "https://github.com/omarelweeshy/egy-ioc?rev=dd1bd8d06558025b12388b4502def44c8829730d#dd1bd8d06558025b12388b4502def44c8829730d" }
+source = { git = "https://github.com/omarelweeshy/egy-ioc?rev=7397c1e2e6de75180e70f029a60bec47a9d1679b#7397c1e2e6de75180e70f029a60bec47a9d1679b" }
 
 [[package]]
 name = "fqdn"
@@ -323,7 +323,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "egy-ioc", git = "https://github.com/omarelweeshy/egy-ioc?rev=dd1bd8d06558025b12388b4502def44c8829730d" }]
+requires-dist = [{ name = "egy-ioc", git = "https://github.com/omarelweeshy/egy-ioc?rev=7397c1e2e6de75180e70f029a60bec47a9d1679b" }]
 
 [package.metadata.requires-dev]
 dev = [
